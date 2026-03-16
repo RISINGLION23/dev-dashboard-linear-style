@@ -1,0 +1,231 @@
+
+<style>
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,300;9..40,400;9..40,500;9..40,600&family=JetBrains+Mono:wght@400;500&display=swap');
+*{box-sizing:border-box;margin:0;padding:0;}
+::-webkit-scrollbar{width:3px;}
+::-webkit-scrollbar-thumb{background:#3f3f46;border-radius:4px;}
+select option{background:#18181b;color:#fafafa;}
+.row-hover:hover{background:var(--hov)!important;}
+</style>
+<div id="app" style="display:flex;height:600px;font-family:'DM Sans',system-ui,sans-serif;font-size:13px;overflow:hidden;background:#09090b;color:#fafafa;"></div>
+<script>
+const SPARKLINES={velocity:[42,38,51,47,63,58,71,66,72,80,76,84],issues:[120,134,118,142,128,115,138,121,109,127,115,108],deploys:[3,5,4,7,6,8,5,9,7,11,8,12],coverage:[78,79,78,80,81,80,83,82,84,83,85,87]};
+const ISSUES=[
+  {id:'ENG-247',title:'Migrate auth to OAuth 2.0',status:'in-progress',priority:'urgent',assignee:{i:'SR',c:'#7c3aed'},created:'2d ago',labels:['backend','security']},
+  {id:'ENG-246',title:'Dashboard perf regression on Safari',status:'in-review',priority:'high',assignee:{i:'AM',c:'#0891b2'},created:'3d ago',labels:['perf','bug']},
+  {id:'ENG-245',title:'Add Stripe webhook error handling',status:'todo',priority:'high',assignee:{i:'KL',c:'#059669'},created:'4d ago',labels:['backend']},
+  {id:'ENG-244',title:'Redesign onboarding flow step 3',status:'done',priority:'medium',assignee:{i:'JP',c:'#dc2626'},created:'5d ago',labels:['design','ux']},
+  {id:'ENG-243',title:'Update Node.js to v22 LTS',status:'in-progress',priority:'medium',assignee:{i:'SR',c:'#7c3aed'},created:'6d ago',labels:['devops']},
+  {id:'ENG-242',title:'Fix memory leak in WebSocket handler',status:'in-review',priority:'urgent',assignee:{i:'AM',c:'#0891b2'},created:'1w ago',labels:['bug','backend']},
+  {id:'ENG-241',title:'Write E2E tests for checkout flow',status:'todo',priority:'medium',assignee:{i:'NR',c:'#d97706'},created:'1w ago',labels:['testing']},
+  {id:'ENG-240',title:'Implement dark mode for mobile app',status:'done',priority:'low',assignee:{i:'KL',c:'#059669'},created:'2w ago',labels:['mobile','ux']},
+  {id:'ENG-239',title:'Add rate limiting to public API',status:'cancelled',priority:'high',assignee:{i:'JP',c:'#dc2626'},created:'2w ago',labels:['security','api']},
+  {id:'ENG-238',title:'Optimize database queries in reports',status:'in-progress',priority:'high',assignee:{i:'NR',c:'#d97706'},created:'2w ago',labels:['perf','db']},
+];
+const STATUS={
+  'todo':{label:'Todo',color:'#71717a',dot:'○'},
+  'in-progress':{label:'In Progress',color:'#f59e0b',dot:'◑'},
+  'in-review':{label:'In Review',color:'#3b82f6',dot:'◐'},
+  'done':{label:'Done',color:'#22c55e',dot:'●'},
+  'cancelled':{label:'Cancelled',color:'#52525b',dot:'✕'},
+};
+const PRIORITY={urgent:'#ef4444',high:'#f97316',medium:'#eab308',low:'#71717a'};
+const NAV=[
+  {id:'dashboard',icon:'⊞',label:'Dashboard'},
+  {id:'issues',icon:'#',label:'Issues',badge:24},
+  {id:'pulls',icon:'⎇',label:'Pull Requests',badge:7},
+  {id:'deploys',icon:'⚡',label:'Deployments'},
+  {id:'analytics',icon:'⟂',label:'Analytics'},
+  {id:'team',icon:'⊙',label:'Team'},
+];
+
+let dark=true,activeNav='issues',search='',statusFilter='all',priorityFilter='all';
+
+function sparklineSVG(data,up,w=80,h=32){
+  const max=Math.max(...data),min=Math.min(...data),range=max-min||1;
+  const pts=data.map((v,i)=>[(i/(data.length-1))*w, h-3-((v-min)/range)*(h-6)]);
+  const line=pts.map(([x,y])=>`${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
+  const area=`M0,${h} `+pts.map(([x,y])=>`L${x.toFixed(1)},${y.toFixed(1)}`).join(' ')+` L${w},${h} Z`;
+  const clr=up?'#8b5cf6':'#ef4444';
+  const last=pts[pts.length-1];
+  return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" style="overflow:visible;flex-shrink:0">
+    <defs><linearGradient id="sg${up?1:0}" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${clr}" stop-opacity="0.25"/><stop offset="100%" stop-color="${clr}" stop-opacity="0"/></linearGradient></defs>
+    <path d="${area}" fill="url(#sg${up?1:0})"/>
+    <polyline points="${line}" fill="none" stroke="${clr}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="${last[0].toFixed(1)}" cy="${last[1].toFixed(1)}" r="2.5" fill="${clr}"/>
+  </svg>`;
+}
+
+function T(){
+  return{
+    bg:dark?'#09090b':'#f8fafc',
+    surf:dark?'#111113':'#ffffff',
+    surf2:dark?'#18181b':'#f4f4f5',
+    bdr:dark?'#27272a':'#e4e4e7',
+    bdrFaint:dark?'#1c1c1f':'#f4f4f5',
+    txt:dark?'#fafafa':'#0f172a',
+    muted:dark?'#71717a':'#64748b',
+    dim:dark?'#3f3f46':'#a1a1aa',
+    hov:dark?'#17171a':'#f8fafc',
+  };
+}
+
+function getFiltered(){
+  return ISSUES.filter(iss=>{
+    const ms=iss.title.toLowerCase().includes(search.toLowerCase())||iss.id.toLowerCase().includes(search.toLowerCase());
+    const mst=statusFilter==='all'||iss.status===statusFilter;
+    const mp=priorityFilter==='all'||iss.priority===priorityFilter;
+    return ms&&mst&&mp;
+  });
+}
+
+function render(){
+  const t=T();
+  const filtered=getFiltered();
+  document.getElementById('app').style.background=t.bg;
+  document.getElementById('app').style.color=t.txt;
+  document.getElementById('app').innerHTML=`
+  <style>.row-hover:hover{background:${t.hov}!important;}</style>
+  <!-- SIDEBAR -->
+  <div style="width:208px;min-width:208px;background:${t.surf};border-right:1px solid ${t.bdr};display:flex;flex-direction:column;overflow:hidden;">
+    <!-- Workspace -->
+    <div style="padding:13px 14px;border-bottom:1px solid ${t.bdr};display:flex;align-items:center;gap:9px;cursor:pointer;">
+      <div style="width:22px;height:22px;background:linear-gradient(135deg,#8b5cf6,#3b82f6);border-radius:5px;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:white;flex-shrink:0;">A</div>
+      <span style="font-weight:600;font-size:13px;flex:1;">Acme Corp</span>
+      <span style="color:${t.dim};font-size:12px;">⌄</span>
+    </div>
+    <!-- Nav -->
+    <div style="flex:1;padding:8px;overflow-y:auto;">
+      <div style="font-size:10px;font-weight:600;color:${t.dim};padding:8px 8px 4px;letter-spacing:0.07em;text-transform:uppercase;">Workspace</div>
+      ${NAV.map(n=>{
+        const active=activeNav===n.id;
+        return `<button onclick="setNav('${n.id}')" style="display:flex;align-items:center;gap:8px;width:100%;padding:6px 8px;border-radius:6px;border:none;background:${active?(dark?'#27272a':'#e4e4e7'):'transparent'};color:${active?t.txt:t.muted};font-size:13px;font-weight:${active?500:400};text-align:left;cursor:pointer;margin-bottom:1px;font-family:'DM Sans',system-ui,sans-serif;">
+          <span style="font-size:14px;width:16px;text-align:center;line-height:1;">${n.icon}</span>
+          <span style="flex:1;">${n.label}</span>
+          ${n.badge?`<span style="background:${dark?'#27272a':'#e4e4e7'};color:${t.muted};font-size:10px;font-weight:500;padding:1px 6px;border-radius:10px;">${n.badge}</span>`:''}
+        </button>`;
+      }).join('')}
+      <div style="margin-top:16px;font-size:10px;font-weight:600;color:${t.dim};padding:8px 8px 4px;letter-spacing:0.07em;text-transform:uppercase;">Manage</div>
+      <button style="display:flex;align-items:center;gap:8px;width:100%;padding:6px 8px;border-radius:6px;border:none;background:transparent;color:${t.muted};font-size:13px;text-align:left;cursor:pointer;font-family:'DM Sans',system-ui,sans-serif;"><span style="font-size:14px;width:16px;text-align:center;">⚙</span> Settings</button>
+    </div>
+    <!-- User -->
+    <div style="padding:11px 14px;border-top:1px solid ${t.bdr};display:flex;align-items:center;gap:9px;">
+      <div style="width:26px;height:26px;border-radius:50%;background:linear-gradient(135deg,#7c3aed,#2563eb);display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:600;color:white;flex-shrink:0;">JD</div>
+      <div style="flex:1;min-width:0;">
+        <div style="font-weight:500;font-size:12px;">John Doe</div>
+        <div style="color:${t.muted};font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">john@acme.com</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MAIN -->
+  <div style="flex:1;display:flex;flex-direction:column;overflow:hidden;">
+    <!-- Topbar -->
+    <div style="height:50px;border-bottom:1px solid ${t.bdr};display:flex;align-items:center;padding:0 20px;gap:10px;background:${t.surf};flex-shrink:0;">
+      <div style="flex:1;display:flex;align-items:center;gap:6px;font-size:13px;">
+        <span style="color:${t.muted};">Workspace</span>
+        <span style="color:${t.dim};">  /  </span>
+        <span style="font-weight:500;">Issues</span>
+      </div>
+      <button onclick="void(0)" style="display:flex;align-items:center;gap:5px;padding:5px 11px;border-radius:6px;border:1px solid ${t.bdr};background:transparent;color:${t.muted};font-size:12px;cursor:pointer;font-family:'DM Sans',system-ui,sans-serif;">
+        <span style="font-size:14px;line-height:1;">+</span> New Issue
+      </button>
+      <button onclick="toggleDark()" style="width:30px;height:30px;border-radius:6px;border:1px solid ${t.bdr};background:transparent;color:${t.muted};cursor:pointer;font-size:14px;display:flex;align-items:center;justify-content:center;">${dark?'☀':'🌙'}</button>
+      <button style="width:30px;height:30px;border-radius:6px;border:1px solid ${t.bdr};background:transparent;color:${t.muted};cursor:pointer;font-size:14px;display:flex;align-items:center;justify-content:center;">🔔</button>
+    </div>
+
+    <!-- Content -->
+    <div style="flex:1;overflow-y:auto;padding:20px;">
+
+      <!-- KPI CARDS -->
+      <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:20px;">
+        ${[
+          {title:'Sprint Velocity',val:'84 pts',delta:'+18%',up:true,sub:'vs last sprint',data:SPARKLINES.velocity},
+          {title:'Open Issues',val:'108',delta:'−12%',up:false,sub:'from 127 last week',data:SPARKLINES.issues},
+          {title:'Deploy Frequency',val:'12 / wk',delta:'+50%',up:true,sub:'vs prev week',data:SPARKLINES.deploys},
+          {title:'Code Coverage',val:'87%',delta:'+2.1%',up:true,sub:'target: 90%',data:SPARKLINES.coverage},
+        ].map(k=>`
+          <div style="background:${t.surf};border:1px solid ${t.bdr};border-top:2px solid ${k.up?'#8b5cf6':'#ef4444'};border-radius:10px;padding:14px 16px;">
+            <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px;">
+              <div>
+                <div style="color:${t.muted};font-size:11px;margin-bottom:6px;font-weight:500;letter-spacing:0.02em;">${k.title}</div>
+                <div style="font-size:22px;font-weight:600;letter-spacing:-0.03em;line-height:1;">${k.val}</div>
+              </div>
+              ${sparklineSVG(k.data,k.up)}
+            </div>
+            <div style="display:flex;align-items:center;gap:5px;margin-top:10px;">
+              <span style="color:${k.up?'#22c55e':'#ef4444'};font-size:11px;font-weight:600;">${k.delta}</span>
+              <span style="color:${t.dim};font-size:11px;">${k.sub}</span>
+            </div>
+          </div>
+        `).join('')}
+      </div>
+
+      <!-- TABLE -->
+      <div style="background:${t.surf};border:1px solid ${t.bdr};border-radius:10px;overflow:hidden;">
+        <!-- Table toolbar -->
+        <div style="padding:13px 16px;border-bottom:1px solid ${t.bdr};display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <span style="font-weight:600;font-size:13px;flex:1;">
+            Issues
+            <span style="margin-left:7px;background:${t.surf2};color:${t.muted};font-size:11px;padding:1px 7px;border-radius:10px;">${filtered.length}</span>
+          </span>
+          <div style="display:flex;align-items:center;gap:6px;background:${t.surf2};border:1px solid ${t.bdr};border-radius:6px;padding:5px 10px;width:190px;">
+            <span style="color:${t.muted};font-size:12px;">🔍</span>
+            <input id="srch" value="${search}" oninput="setSearch(this.value)" placeholder="Search issues..." style="background:transparent;border:none;color:${t.txt};font-size:12px;width:100%;outline:none;font-family:'DM Sans',system-ui,sans-serif;"/>
+          </div>
+          <select onchange="setStatus(this.value)" style="background:${t.surf2};border:1px solid ${t.bdr};border-radius:6px;padding:5px 9px;color:${t.txt};font-size:12px;cursor:pointer;outline:none;font-family:'DM Sans',system-ui,sans-serif;">
+            <option value="all" ${statusFilter==='all'?'selected':''}>All Status</option>
+            ${Object.entries(STATUS).map(([k,v])=>`<option value="${k}" ${statusFilter===k?'selected':''}>${v.label}</option>`).join('')}
+          </select>
+          <select onchange="setPriority(this.value)" style="background:${t.surf2};border:1px solid ${t.bdr};border-radius:6px;padding:5px 9px;color:${t.txt};font-size:12px;cursor:pointer;outline:none;font-family:'DM Sans',system-ui,sans-serif;">
+            <option value="all" ${priorityFilter==='all'?'selected':''}>All Priority</option>
+            ${Object.entries(PRIORITY).map(([k,v])=>`<option value="${k}" ${priorityFilter===k?'selected':''}>${k.charAt(0).toUpperCase()+k.slice(1)}</option>`).join('')}
+          </select>
+        </div>
+
+        <!-- Column headers -->
+        <div style="display:grid;grid-template-columns:110px 1fr 130px 90px 60px 90px;padding:8px 16px;border-bottom:1px solid ${t.bdrFaint};color:${t.dim};font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:0.07em;">
+          <div>ID</div><div>Title</div><div>Status</div><div>Priority</div><div>Who</div><div>Created</div>
+        </div>
+
+        <!-- Rows -->
+        ${filtered.length===0
+          ?`<div style="padding:32px;text-align:center;color:${t.muted};">No issues match your filters.</div>`
+          :filtered.map((iss,i)=>{
+            const st=STATUS[iss.status]||STATUS.todo;
+            const pc=PRIORITY[iss.priority]||'#71717a';
+            const isLast=i===filtered.length-1;
+            return `
+            <div class="row-hover" style="display:grid;grid-template-columns:110px 1fr 130px 90px 60px 90px;padding:9px 16px;border-bottom:${isLast?'none':`1px solid ${t.bdrFaint}`};align-items:center;transition:background 0.1s;cursor:pointer;">
+              <div style="font-family:'JetBrains Mono',monospace;font-size:11px;color:${t.muted};font-weight:500;">${iss.id}</div>
+              <div style="padding-right:12px;">
+                <span style="color:${t.txt};">${iss.title}</span>
+                ${iss.labels.map(l=>`<span style="margin-left:5px;font-size:10px;padding:1px 6px;border-radius:4px;background:${dark?'#27272a':'#f4f4f5'};color:${t.muted};font-weight:500;">${l}</span>`).join('')}
+              </div>
+              <div style="display:flex;align-items:center;gap:5px;">
+                <span style="color:${st.color};font-size:13px;line-height:1;">${st.dot}</span>
+                <span style="color:${st.color};font-size:12px;">${st.label}</span>
+              </div>
+              <div style="display:flex;align-items:center;gap:5px;">
+                <div style="width:7px;height:7px;border-radius:50%;background:${pc};flex-shrink:0;"></div>
+                <span style="color:${pc};font-size:12px;">${iss.priority.charAt(0).toUpperCase()+iss.priority.slice(1)}</span>
+              </div>
+              <div style="width:26px;height:26px;border-radius:50%;background:${iss.assignee.c};display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:600;color:white;">${iss.assignee.i}</div>
+              <div style="color:${t.muted};font-size:12px;">${iss.created}</div>
+            </div>`;
+          }).join('')
+        }
+      </div>
+    </div>
+  </div>
+  `;
+}
+
+window.setNav=function(id){activeNav=id;render();}
+window.toggleDark=function(){dark=!dark;render();}
+window.setSearch=function(v){search=v;render();}
+window.setStatus=function(v){statusFilter=v;render();}
+window.setPriority=function(v){priorityFilter=v;render();}
+
+render();
+</script>
